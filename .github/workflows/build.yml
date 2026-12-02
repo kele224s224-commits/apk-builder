@@ -1,23 +1,44 @@
-name: Kele Universal Builder
+name: Build APK Cloud Studio
 
 on:
   workflow_dispatch:
     inputs:
-      code_html:
-        description: "HTML/CSS/JS de l'application"
-        required: true
-        type: string
       app_name:
-        description: "Nom de l'application"
+        description: 'Nom de l application'
         required: true
-        type: string
-      app_icon:
-        description: "Icône PNG en data URL"
+        default: 'Mon Application'
+      package_id:
+        description: 'ID Paquet'
+        required: true
+        default: 'com.monnom.app'
+      version_name:
+        description: 'Nom version'
+        required: true
+        default: '1.0.0'
+      version_code:
+        description: 'Code version'
+        required: true
+        default: '1'
+      permissions:
+        description: 'Permissions'
+        required: true
+        default: 'INTERNET'
+      enable_mesh:
+        description: 'Activer Bluetooth + Wi-Fi Direct Mesh'
+        required: true
+        default: 'true'
+      app_url:
+        description: 'URL du site web (optionnel)'
         required: false
-        type: string
-
-  repository_dispatch:
-    types: [build_apk]
+        default: ''
+      use_icon:
+        description: 'Utiliser src/icon.png'
+        required: true
+        default: 'false'
+      build_aab:
+        description: 'Generer aussi le bundle .aab'
+        required: true
+        default: 'false'
 
 permissions:
   contents: write
@@ -25,308 +46,589 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout
+      - name: Récupérer les sources
         uses: actions/checkout@v4
 
-      - name: Setup Java 17
+      - name: Installer Java 17
         uses: actions/setup-java@v4
         with:
-          distribution: temurin
-          java-version: "17"
+          distribution: 'temurin'
+          java-version: '17'
 
-      - name: Setup Node 20
-        uses: actions/setup-node@v4
+      - name: Installer Gradle 8.10.2
+        uses: gradle/actions/setup-gradle@v4
         with:
-          node-version: "20"
+          gradle-version: '8.10.2'
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Variables d'environnement
-        shell: bash
+      - name: Générer le projet Android
         env:
-          PAYLOAD_NAME: ${{ github.event.client_payload.app_name }}
-          INPUT_NAME: ${{ inputs.app_name }}
+          APP_NAME: ${{ inputs.app_name }}
+          PKG_ID: ${{ inputs.package_id }}
+          VER_NAME: ${{ inputs.version_name }}
+          VER_CODE: ${{ inputs.version_code }}
+          PERMS: ${{ inputs.permissions }}
+          ENABLE_MESH: ${{ inputs.enable_mesh }}
+          APP_URL: ${{ inputs.app_url }}
+          USE_ICON: ${{ inputs.use_icon }}
+          BUILD_AAB: ${{ inputs.build_aab }}
         run: |
-          NAME="${PAYLOAD_NAME:-$INPUT_NAME}"
-          if [ -z "$NAME" ]; then NAME="Kele App"; fi
+          python3 - << 'PYEOF'
+          import os, shutil, json, subprocess, xml.sax.saxutils as sax
 
-          SAFE="$(echo "$NAME" \
-            | tr '[:upper:]' '[:lower:]' \
-            | sed 's/[^a-z0-9]/ /g' \
-            | awk '{for(i=1;i<=NF;i++)printf "%s",$i}' \
-            | cut -c1-20)"
-          if [ -z "$SAFE" ]; then SAFE="keleapp"; fi
+          app_name = os.environ["APP_NAME"].strip() or "Mon App"
+          pkg = os.environ["PKG_ID"].strip() or "com.studio.app"
+          ver_name = os.environ["VER_NAME"].strip() or "1.0.0"
+          ver_code = os.environ["VER_CODE"].strip() or "1"
+          perms = [p.strip() for p in os.environ["PERMS"].split(",") if p.strip()]
+          enable_mesh = os.environ["ENABLE_MESH"].strip().lower() == "true"
+          app_url = os.environ["APP_URL"].strip()
+          use_icon = os.environ["USE_ICON"].strip().lower() == "true"
+          build_aab = os.environ["BUILD_AAB"].strip().lower() == "true"
 
-          PACKAGE="com.kele.studio.app${SAFE}"
+          pkg_path = os.path.join("app", "src", "main", "java", *pkg.split("."))
+          os.makedirs(pkg_path, exist_ok=True)
+          os.makedirs("app/src/main/assets", exist_ok=True)
+          os.makedirs("app/src/main/res/values", exist_ok=True)
 
-          echo "APP_NAME=$NAME" >> "$GITHUB_ENV"
-          echo "PACKAGE_NAME=$PACKAGE" >> "$GITHUB_ENV"
-          echo "BUILD_ID=$(date -u +%Y%m%d-%H%M%S)-${GITHUB_RUN_ID}" >> "$GITHUB_ENV"
-          echo "VERSION_CODE=$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
-          echo "VERSION_NAME=1.0.${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+          if os.path.exists("src/index.html"):
+              shutil.copyfile("src/index.html", "app/src/main/assets/index.html")
+          else:
+              with open("app/src/main/assets/index.html", "w") as f:
+                  f.write("<html><body><h1>Aucun fichier src/index.html</h1></body></html>")
 
-      - name: Créer le projet Capacitor
-        shell: bash
-        env:
-          PAYLOAD_CODE: ${{ github.event.client_payload.code_html }}
-          INPUT_CODE: ${{ inputs.code_html }}
-        run: |
-          mkdir -p myapp/www
-          printf '%s' "${PAYLOAD_CODE:-$INPUT_CODE}" > myapp/www/index.html
+          icon_attr = ""
+          if use_icon and os.path.exists("src/icon.png"):
+              os.makedirs("app/src/main/res/mipmap-xxxhdpi", exist_ok=True)
+              shutil.copyfile("src/icon.png", "app/src/main/res/mipmap-xxxhdpi/ic_launcher.png")
+              shutil.copyfile("src/icon.png", "app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png")
+              icon_attr = 'android:icon="@mipmap/ic_launcher"\n        android:roundIcon="@mipmap/ic_launcher_round"'
 
-          cd myapp
-          npm init -y >/dev/null 2>&1
-          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6 >/dev/null 2>&1
-          npx cap init "$APP_NAME" "$PACKAGE_NAME" --web-dir www >/dev/null
-          npx cap add android >/dev/null
+          if build_aab:
+              subprocess.run([
+                  "keytool", "-genkeypair", "-v",
+                  "-keystore", "app/release.jks",
+                  "-alias", "studio",
+                  "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000",
+                  "-storepass", "123456", "-keypass", "123456",
+                  "-dname", "CN=CloudStudio, OU=Mobile, O=Studio, L=Conakry, ST=GN, C=GN"
+              ], check=True)
 
-      - name: Injecter les permissions Vidéo et Stockage dans le Manifeste
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("myapp/android/app/src/main/AndroidManifest.xml")
-          s = p.read_text()
+          with open("gradle.properties", "w") as f:
+              f.write("org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8\nandroid.useAndroidX=true\nkotlin.code.style=official\n")
 
-          perms = [
-              "android.permission.INTERNET",
-              "android.permission.READ_MEDIA_VIDEO",
-              "android.permission.READ_MEDIA_AUDIO",
-              "android.permission.READ_MEDIA_IMAGES",
-              "android.permission.READ_EXTERNAL_STORAGE",
-              "android.permission.WRITE_EXTERNAL_STORAGE",
-              "android.permission.WAKE_LOCK",
-              "android.permission.VIBRATE"
-          ]
-
-          ins = "\n".join(f'    <uses-permission android:name="{x}" />' for x in perms)
-          ins += '\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />'
-
-          if "<application" in s:
-              s = s.replace("<application", ins + "\n    <application", 1)
-
-          p.write_text(s)
-          PY
-
-      - name: Injecter le code Java natif (Bridge VLC / Galerie)
-        shell: bash
-        run: |
-          mkdir -p myapp/android/app/src/main/java/com/kele/bridge
-
-          cat > myapp/android/app/src/main/java/com/kele/bridge/KeleBridgeActivity.java <<'JAVA'
-          package com.kele.bridge;
-
-          import android.Manifest;
-          import android.content.Context;
-          import android.content.Intent;
-          import android.content.pm.PackageManager;
-          import android.database.Cursor;
-          import android.net.Uri;
-          import android.os.Build;
-          import android.os.Bundle;
-          import android.os.Vibrator;
-          import android.os.VibrationEffect;
-          import android.provider.MediaStore;
-          import android.webkit.JavascriptInterface;
-
-          import com.getcapacitor.BridgeActivity;
-
-          import org.json.JSONArray;
-          import org.json.JSONObject;
-
-          import java.util.ArrayList;
-          import java.util.List;
-
-          public class KeleBridgeActivity extends BridgeActivity {
-
-              static final int REQ = 901;
-
-              @Override
-              public void onCreate(Bundle b) {
-                  super.onCreate(b);
-
-                  // Ajout de l'interface JavaScript KeleAndroid
-                  getBridge()
-                      .getWebView()
-                      .addJavascriptInterface(
-                          new API(this),
-                          "KeleAndroid"
-                      );
-
-                  // Demande immédiate des permissions de lecture vidéo
-                  requestStoragePermissions();
-              }
-
-              public void requestStoragePermissions() {
-                  if (Build.VERSION.SDK_INT < 23) {
-                      notifyReady();
-                      return;
-                  }
-
-                  List<String> perms = new ArrayList<>();
-
-                  if (Build.VERSION.SDK_INT >= 33) {
-                      // Android 13+
-                      if (checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO) != PackageManager.PERMISSION_GRANTED) {
-                          perms.add(Manifest.permission.READ_MEDIA_VIDEO);
-                      }
-                  } else {
-                      // Android 12 et inférieur
-                      if (checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-                          perms.add(Manifest.permission.READ_EXTERNAL_STORAGE);
-                      }
-                  }
-
-                  if (!perms.isEmpty()) {
-                      requestPermissions(perms.toArray(new String[0]), REQ);
-                  } else {
-                      notifyReady();
-                  }
-              }
-
-              void notifyReady() {
-                  getBridge().getWebView().post(() ->
-                      getBridge().getWebView().evaluateJavascript(
-                          "window.dispatchEvent(new Event('keleAndroidReady'))",
-                          null
-                      )
-                  );
-              }
-
-              @Override
-              public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
-                  super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-                  notifyReady();
-              }
-
-              /* =========================================================
-                 API ACCESSIBLE DEPUIS LE JAVASCRIPT
-              ========================================================= */
-              public static class API {
-                  final KeleBridgeActivity a;
-
-                  API(KeleBridgeActivity act) {
-                      this.a = act;
-                  }
-
-                  // 1. SCAN DE TOUTES LES VIDÉOS DU TÉLÉPHONE (STYLE VLC)
-                  @JavascriptInterface
-                  public String mediaList() {
-                      JSONArray videos = new JSONArray();
-
-                      String[] projection = {
-                          MediaStore.Video.Media._ID,
-                          MediaStore.Video.Media.DISPLAY_NAME,
-                          MediaStore.Video.Media.MIME_TYPE,
-                          MediaStore.Video.Media.DURATION,
-                          MediaStore.Video.Media.SIZE
-                      };
-
-                      try (Cursor cursor = a.getContentResolver().query(
-                              MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-                              projection,
-                              null,
-                              null,
-                              MediaStore.Video.Media.DATE_ADDED + " DESC"
-                      )) {
-                          if (cursor != null) {
-                              while (cursor.moveToNext()) {
-                                  long id = cursor.getLong(0);
-                                  String name = cursor.getString(1);
-                                  String mime = cursor.getString(2);
-                                  long duration = cursor.getLong(3);
-                                  long size = cursor.getLong(4);
-
-                                  Uri videoUri = Uri.withAppendedPath(
-                                      MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-                                      String.valueOf(id)
-                                  );
-
-                                  JSONObject item = new JSONObject();
-                                  item.put("id", id);
-                                  item.put("name", name != null ? name : "Vidéo");
-                                  item.put("kind", "video");
-                                  item.put("type", mime != null ? mime : "video/mp4");
-                                  item.put("duration", duration);
-                                  item.put("size", size);
-                                  item.put("src", videoUri.toString());
-
-                                  videos.put(item);
-                              }
-                          }
-                      } catch (Exception e) {
-                          e.printStackTrace();
-                      }
-
-                      return videos.toString();
-                  }
-
-                  @JavascriptInterface
-                  public String getMediaFiles() {
-                      return mediaList();
-                  }
-
-                  // 2. LECTURE DE LA VIDÉO PAR LE LECTEUR DU TÉLÉPHONE
-                  @JavascriptInterface
-                  public void playVideo(String uriStr) {
-                      try {
-                          Uri uri = Uri.parse(uriStr);
-                          Intent intent = new Intent(Intent.ACTION_VIEW);
-                          intent.setDataAndType(uri, "video/*");
-                          intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                          intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                          a.startActivity(intent);
-                      } catch (Exception e) {
-                          try {
-                              Intent fallback = new Intent(Intent.ACTION_VIEW, Uri.parse(uriStr));
-                              fallback.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                              fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                              a.startActivity(fallback);
-                          } catch (Exception ignored) {}
-                      }
-                  }
-
-                  @JavascriptInterface
-                  public void open(String uriStr) {
-                      playVideo(uriStr);
-                  }
-
-                  // 3. DEMANDER LES PERMISSIONS SI REFUSÉES
-                  @JavascriptInterface
-                  public void requestPermissions() {
-                      a.runOnUiThread(a::requestStoragePermissions);
-                  }
-
-                  // 4. VIBRATION
-                  @JavascriptInterface
-                  public void vibrate(long ms) {
-                      Vibrator v = (Vibrator) a.getSystemService(Context.VIBRATOR_SERVICE);
-                      if (v != null) {
-                          if (Build.VERSION.SDK_INT >= 26) {
-                              v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE));
-                          } else {
-                              v.vibrate(ms);
-                          }
-                      }
-                  }
-
-                  // 5. INFOS APPAREIL
-                  @JavascriptInterface
-                  public String deviceInfo() {
-                      try {
-                          JSONObject o = new JSONObject();
-                          o.put("manufacturer", Build.MANUFACTURER);
-                          o.put("model", Build.MODEL);
-                          o.put("android", Build.VERSION.RELEASE);
-                          o.put("sdk", Build.VERSION.SDK_INT);
-                          return o.toString();
-                      } catch (Exception e) {
-                          return "{}";
-                      }
-                  }
+          with open("settings.gradle", "w") as f:
+              f.write("""pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
               }
           }
-          JAVA
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "CloudStudioApp"
+          include(":app")
+          """)
+
+          with open("build.gradle", "w") as f:
+              f.write("""plugins {
+              id 'com.android.application' version '8.7.3' apply false
+              id 'org.jetbrains.kotlin.android' version '2.4.20' apply false
+          }
+          """)
+
+          signing_cfg = ""
+          release_signing = ""
+          if build_aab:
+              signing_cfg = """
+              signingConfigs {
+                  release {
+                      storeFile file('release.jks')
+                      storePassword '123456'
+                      keyAlias 'studio'
+                      keyPassword '123456'
+                  }
+              }"""
+              release_signing = "signingConfig signingConfigs.release"
+
+          mesh_dep = "implementation 'com.google.android.gms:play-services-nearby:19.5.1'" if enable_mesh else ""
+          app_gradle = """plugins {
+              id 'com.android.application'
+              id 'org.jetbrains.kotlin.android'
+          }
+          android {
+              namespace '__PKG__'
+              compileSdk 35
+              defaultConfig {
+                  applicationId '__PKG__'
+                  minSdk 24
+                  targetSdk 35
+                  versionCode __VCODE__
+                  versionName '__VNAME__'
+              }
+              __SIGNING_CFG__
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                      __RELEASE_SIGNING__
+                  }
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          kotlin {
+              compilerOptions {
+                  jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+              }
+          }
+          dependencies {
+              implementation 'androidx.appcompat:appcompat:1.7.0'
+              __MESH_DEP__
+          }
+          """.replace("__PKG__", pkg).replace("__VCODE__", ver_code).replace("__VNAME__", ver_name).replace("__MESH_DEP__", mesh_dep).replace("__SIGNING_CFG__", signing_cfg).replace("__RELEASE_SIGNING__", release_signing)
+
+          with open("app/build.gradle", "w") as f:
+              f.write(app_gradle)
+
+          with open("app/src/main/res/values/strings.xml", "w") as f:
+              f.write(f'<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <string name="app_name">{sax.escape(app_name)}</string>\n</resources>\n')
+
+          perm_lines = [
+              '    <uses-permission android:name="android.permission.INTERNET" />',
+              '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />'
+          ]
+          if "CAMERA" in perms:
+              perm_lines.append('    <uses-permission android:name="android.permission.CAMERA" />')
+          if "RECORD_AUDIO" in perms:
+              perm_lines.append('    <uses-permission android:name="android.permission.RECORD_AUDIO" />')
+          if "ACCESS_FINE_LOCATION" in perms:
+              perm_lines.append('    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />')
+              perm_lines.append('    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />')
+          if "WRITE_EXTERNAL_STORAGE" in perms:
+              perm_lines.append('    <uses-permission android:maxSdkVersion="32" android:name="android.permission.READ_EXTERNAL_STORAGE" />')
+              perm_lines.append('    <uses-permission android:maxSdkVersion="29" android:name="android.permission.WRITE_EXTERNAL_STORAGE" />')
+              perm_lines.append('    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />')
+          if enable_mesh:
+              perm_lines.extend([
+                  '    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />',
+                  '    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />',
+                  '    <uses-permission android:maxSdkVersion="30" android:name="android.permission.BLUETOOTH" />',
+                  '    <uses-permission android:maxSdkVersion="30" android:name="android.permission.BLUETOOTH_ADMIN" />',
+                  '    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />',
+                  '    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />',
+                  '    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />',
+                  '    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />',
+                  '    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />',
+                  '    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />'
+              ])
+
+          perm_block = "\n".join(dict.fromkeys(perm_lines))
+
+          manifest = f"""<?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+          {perm_block}
+              <application
+                  android:allowBackup="true"
+                  android:label="@string/app_name"
+                  {icon_attr}
+                  android:usesCleartextTraffic="true"
+                  android:theme="@style/Theme.AppCompat.Light.NoActionBar">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:windowSoftInputMode="adjustResize"
+                      android:configChanges="orientation|screenSize|keyboardHidden">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          """
+          with open("app/src/main/AndroidManifest.xml", "w") as f:
+              f.write(manifest)
+
+          url_json = json.dumps(app_url)
+
+          if enable_mesh:
+              kt_code = r"""package __PKG__
+
+          import android.Manifest
+          import android.annotation.SuppressLint
+          import android.content.Context
+          import android.content.Intent
+          import android.content.pm.PackageManager
+          import android.graphics.Color
+          import android.net.ConnectivityManager
+          import android.net.NetworkCapabilities
+          import android.net.Uri
+          import android.os.Build
+          import android.os.Bundle
+          import android.os.Handler
+          import android.os.Looper
+          import android.webkit.*
+          import android.widget.FrameLayout
+          import androidx.activity.OnBackPressedCallback
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.appcompat.app.AppCompatActivity
+          import androidx.core.content.ContextCompat
+          import androidx.core.view.ViewCompat
+          import androidx.core.view.WindowInsetsCompat
+          import com.google.android.gms.nearby.Nearby
+          import com.google.android.gms.nearby.connection.*
+          import org.json.JSONObject
+          import java.nio.charset.StandardCharsets
+          import java.util.UUID
+
+          class MainActivity : AppCompatActivity() {
+              private lateinit var webView: WebView
+              private lateinit var connectionsClient: ConnectionsClient
+              private val SERVICE_ID = "__PKG__.MESH_V1"
+              private val startUrl = __APP_URL__
+              private val myNodeName = "Node_" + UUID.randomUUID().toString().substring(0, 6)
+              private val connectedEndpoints = mutableSetOf<String>()
+              private val pendingEndpoints = mutableSetOf<String>()
+              private val packetCache = mutableListOf<String>()
+              private var filePathCallback: ValueCallback<Array<Uri>>? = null
+              private var lastStatus = "Initialisation..."
+              private val handler = Handler(Looper.getMainLooper())
+
+              private val fileChooserLauncher = registerForActivityResult(
+                  ActivityResultContracts.StartActivityForResult()
+              ) { result ->
+                  val uris = if (result.resultCode == RESULT_OK && result.data != null) {
+                      WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
+                  } else null
+                  filePathCallback?.onReceiveValue(uris)
+                  filePathCallback = null
+              }
+
+              private val permissionsLauncher = registerForActivityResult(
+                  ActivityResultContracts.RequestMultiplePermissions()
+              ) { grants ->
+                  if (grants.values.all { it }) startMeshNetwork()
+                  else sendDebug("Autorisations refusées ! Active Position & Appareils proches.")
+              }
+
+              @SuppressLint("SetJavaScriptEnabled")
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+
+                  val root = FrameLayout(this)
+                  root.setBackgroundColor(Color.parseColor("#075e54"))
+                  webView = WebView(this)
+                  root.addView(webView, FrameLayout.LayoutParams(
+                      FrameLayout.LayoutParams.MATCH_PARENT,
+                      FrameLayout.LayoutParams.MATCH_PARENT
+                  ))
+                  setContentView(root)
+
+                  ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+                      val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+                      v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                      insets
+                  }
+
+                  onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+                      override fun handleOnBackPressed() {
+                          if (webView.canGoBack()) webView.goBack()
+                          else { isEnabled = false; onBackPressedDispatcher.onBackPressed() }
+                      }
+                  })
+
+                  connectionsClient = Nearby.getConnectionsClient(this)
+
+                  webView.settings.apply {
+                      javaScriptEnabled = true
+                      domStorageEnabled = true
+                      databaseEnabled = true
+                      allowFileAccess = true
+                      mediaPlaybackRequiresUserGesture = false
+                      mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                  }
+                  webView.webViewClient = object : WebViewClient() {
+                      override fun shouldOverrideUrlLoading(view: WebView?, req: WebResourceRequest?): Boolean {
+                          val u = req?.url?.toString() ?: return false
+                          if (u.startsWith("http://") || u.startsWith("https://") || u.startsWith("file://")) return false
+                          try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))) } catch (_: Exception) {}
+                          return true
+                      }
+                      override fun onPageFinished(view: WebView?, url: String?) {
+                          super.onPageFinished(view, url)
+                          if (connectedEndpoints.isNotEmpty()) notifyPeers() else sendDebug(lastStatus)
+                      }
+                  }
+                  webView.webChromeClient = object : WebChromeClient() {
+                      override fun onShowFileChooser(v: WebView?, cb: ValueCallback<Array<Uri>>?, p: FileChooserParams?): Boolean {
+                          filePathCallback?.onReceiveValue(null)
+                          filePathCallback = cb
+                          val intent = p?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply { type = "image/*" }
+                          fileChooserLauncher.launch(intent)
+                          return true
+                      }
+                  }
+                  webView.addJavascriptInterface(WebAppBridge(), "AndroidMesh")
+                  webView.loadUrl(if (startUrl.isNotEmpty()) startUrl else "file:///android_asset/index.html")
+                  requestRequiredPermissions()
+              }
+
+              private fun sendDebug(msg: String) {
+                  lastStatus = msg
+                  runOnUiThread {
+                      val q = JSONObject.quote(msg)
+                      webView.evaluateJavascript(
+                          "if(window.onMeshLog){window.onMeshLog($q);}else{var el=document.getElementById('netStatus');if(el)el.textContent=$q;}",
+                          null
+                      )
+                  }
+              }
+
+              private fun requestRequiredPermissions() {
+                  val needed = mutableListOf(
+                      Manifest.permission.ACCESS_FINE_LOCATION,
+                      Manifest.permission.ACCESS_COARSE_LOCATION
+                  )
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) needed += Manifest.permission.NEARBY_WIFI_DEVICES
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                      needed += Manifest.permission.BLUETOOTH_ADVERTISE
+                      needed += Manifest.permission.BLUETOOTH_CONNECT
+                      needed += Manifest.permission.BLUETOOTH_SCAN
+                  }
+                  val missing = needed.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
+                  if (missing.isEmpty()) startMeshNetwork() else permissionsLauncher.launch(missing.toTypedArray())
+              }
+
+              private fun startMeshNetwork() {
+                  sendDebug("Démarrage Bluetooth/Wi-Fi Direct...")
+                  var advOk = false
+                  var discOk = false
+                  connectionsClient.startAdvertising(
+                      myNodeName, SERVICE_ID, connCallback,
+                      AdvertisingOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build()
+                  ).addOnSuccessListener {
+                      advOk = true
+                      if (discOk) sendDebug("Mesh actif ($myNodeName) • Recherche...")
+                  }.addOnFailureListener { e -> sendDebug("Erreur Pub: ${e.message}") }
+
+                  connectionsClient.startDiscovery(
+                      SERVICE_ID, discCallback,
+                      DiscoveryOptions.Builder().setStrategy(Strategy.P2P_CLUSTER).build()
+                  ).addOnSuccessListener {
+                      discOk = true
+                      if (advOk) sendDebug("Mesh actif ($myNodeName) • Recherche...")
+                  }.addOnFailureListener { e -> sendDebug("Erreur Scan: ${e.message}") }
+              }
+
+              private fun connectToEndpoint(id: String, name: String) {
+                  if (connectedEndpoints.contains(id) || pendingEndpoints.contains(id)) return
+                  pendingEndpoints.add(id)
+                  sendDebug("Détecté $name, connexion...")
+                  connectionsClient.requestConnection(myNodeName, id, connCallback)
+                      .addOnFailureListener { pendingEndpoints.remove(id) }
+              }
+
+              private val discCallback = object : EndpointDiscoveryCallback() {
+                  override fun onEndpointFound(id: String, info: DiscoveredEndpointInfo) {
+                      if (myNodeName < info.endpointName) connectToEndpoint(id, info.endpointName)
+                      else {
+                          sendDebug("Détecté ${info.endpointName}, attente...")
+                          handler.postDelayed({ connectToEndpoint(id, info.endpointName) }, 3500)
+                      }
+                  }
+                  override fun onEndpointLost(id: String) {}
+              }
+
+              private val connCallback = object : ConnectionLifecycleCallback() {
+                  override fun onConnectionInitiated(id: String, info: ConnectionInfo) {
+                      connectionsClient.acceptConnection(id, payloadCallback)
+                  }
+                  override fun onConnectionResult(id: String, res: ConnectionResolution) {
+                      pendingEndpoints.remove(id)
+                      if (res.status.isSuccess) {
+                          connectedEndpoints.add(id)
+                          notifyPeers()
+                          packetCache.forEach { json ->
+                              connectionsClient.sendPayload(id, Payload.fromBytes(json.toByteArray(StandardCharsets.UTF_8)))
+                          }
+                      }
+                  }
+                  override fun onDisconnected(id: String) {
+                      connectedEndpoints.remove(id)
+                      notifyPeers()
+                  }
+              }
+
+              private val payloadCallback = object : PayloadCallback() {
+                  override fun onPayloadReceived(id: String, payload: Payload) {
+                      if (payload.type == Payload.Type.BYTES) {
+                          val json = String(payload.asBytes() ?: return, StandardCharsets.UTF_8)
+                          if (!packetCache.contains(json)) {
+                              packetCache.add(json)
+                              if (packetCache.size > 50) packetCache.removeAt(0)
+                          }
+                          val q = JSONObject.quote(json)
+                          runOnUiThread { webView.evaluateJavascript("window.onPacketReceived && window.onPacketReceived($q);", null) }
+                      }
+                  }
+                  override fun onPayloadTransferUpdate(id: String, u: PayloadTransferUpdate) {}
+              }
+
+              private fun notifyPeers() {
+                  val c = connectedEndpoints.size
+                  runOnUiThread { webView.evaluateJavascript("window.onPeersChanged && window.onPeersChanged($c);", null) }
+              }
+
+              inner class WebAppBridge {
+                  @JavascriptInterface fun broadcastPacket(json: String) {
+                      runOnUiThread {
+                          if (!packetCache.contains(json)) {
+                              packetCache.add(json)
+                              if (packetCache.size > 50) packetCache.removeAt(0)
+                          }
+                          if (connectedEndpoints.isNotEmpty()) {
+                              connectionsClient.sendPayload(connectedEndpoints.toList(), Payload.fromBytes(json.toByteArray(StandardCharsets.UTF_8)))
+                          }
+                      }
+                  }
+                  @JavascriptInterface fun getPeersCount(): Int = connectedEndpoints.size
+                  @JavascriptInterface fun getMeshStatus(): String = lastStatus
+                  @JavascriptInterface fun hasInternet(): Boolean {
+                      val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+                      val net = cm.activeNetwork ?: return false
+                      val caps = cm.getNetworkCapabilities(net) ?: return false
+                      return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                  }
+              }
+
+              override fun onDestroy() {
+                  handler.removeCallbacksAndMessages(null)
+                  connectionsClient.stopAllEndpoints()
+                  connectionsClient.stopAdvertising()
+                  connectionsClient.stopDiscovery()
+                  super.onDestroy()
+              }
+          }
+          """.replace("__PKG__", pkg).replace("__APP_URL__", url_json)
+          else:
+              kt_code = r"""package __PKG__
+
+          import android.annotation.SuppressLint
+          import android.content.Intent
+          import android.graphics.Color
+          import android.net.Uri
+          import android.os.Bundle
+          import android.webkit.*
+          import android.widget.FrameLayout
+          import androidx.activity.OnBackPressedCallback
+          import androidx.activity.result.contract.ActivityResultContracts
+          import androidx.appcompat.app.AppCompatActivity
+          import androidx.core.view.ViewCompat
+          import androidx.core.view.WindowInsetsCompat
+
+          class MainActivity : AppCompatActivity() {
+              private lateinit var webView: WebView
+              private val startUrl = __APP_URL__
+              private var filePathCallback: ValueCallback<Array<Uri>>? = null
+
+              private val fileChooserLauncher = registerForActivityResult(
+                  ActivityResultContracts.StartActivityForResult()
+              ) { result ->
+                  val uris = if (result.resultCode == RESULT_OK && result.data != null) {
+                      WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
+                  } else null
+                  filePathCallback?.onReceiveValue(uris)
+                  filePathCallback = null
+              }
+
+              @SuppressLint("SetJavaScriptEnabled")
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  val root = FrameLayout(this)
+                  root.setBackgroundColor(Color.parseColor("#1e1f22"))
+                  webView = WebView(this)
+                  root.addView(webView, FrameLayout.LayoutParams(
+                      FrameLayout.LayoutParams.MATCH_PARENT,
+                      FrameLayout.LayoutParams.MATCH_PARENT
+                  ))
+                  setContentView(root)
+                  ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+                      val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+                      v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                      insets
+                  }
+                  onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+                      override fun handleOnBackPressed() {
+                          if (webView.canGoBack()) webView.goBack()
+                          else { isEnabled = false; onBackPressedDispatcher.onBackPressed() }
+                      }
+                  })
+                  webView.settings.apply {
+                      javaScriptEnabled = true
+                      domStorageEnabled = true
+                      databaseEnabled = true
+                      allowFileAccess = true
+                      mediaPlaybackRequiresUserGesture = false
+                      mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                  }
+                  webView.webViewClient = object : WebViewClient() {
+                      override fun shouldOverrideUrlLoading(view: WebView?, req: WebResourceRequest?): Boolean {
+                          val u = req?.url?.toString() ?: return false
+                          if (u.startsWith("http://") || u.startsWith("https://") || u.startsWith("file://")) return false
+                          try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))) } catch (_: Exception) {}
+                          return true
+                      }
+                  }
+                  webView.webChromeClient = object : WebChromeClient() {
+                      override fun onShowFileChooser(v: WebView?, cb: ValueCallback<Array<Uri>>?, p: FileChooserParams?): Boolean {
+                          filePathCallback?.onReceiveValue(null)
+                          filePathCallback = cb
+                          val intent = p?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply { type = "image/*" }
+                          fileChooserLauncher.launch(intent)
+                          return true
+                      }
+                  }
+                  webView.loadUrl(if (startUrl.isNotEmpty()) startUrl else "file:///android_asset/index.html")
+              }
+          }
+          """.replace("__PKG__", pkg).replace("__APP_URL__", url_json)
+
+          with open(os.path.join(pkg_path, "MainActivity.kt"), "w") as f:
+              f.write(kt_code)
+          PYEOF
+
+      - name: Compiler APK (et AAB si activé)
+        env:
+          BUILD_AAB: ${{ inputs.build_aab }}
+        run: |
+          gradle assembleDebug --no-daemon
+          if [ "$BUILD_AAB" = "true" ]; then
+            gradle bundleRelease --no-daemon
+          fi
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/
+          if [ -f app/build/outputs/bundle/release/app-release.aab ]; then
+            cp app/build/outputs/bundle/release/app-release.aab dist/
+          fi
+
+      - name: Sauvegarder dans Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-outputs
+          path: dist/*
+
+      - name: Publier les liens directs (Release latest)
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: latest
+          name: Dernière version
+          overwrite_files: true
+          files: dist/*
