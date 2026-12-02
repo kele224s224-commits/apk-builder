@@ -325,7 +325,7 @@ jobs:
                   ActivityResultContracts.RequestPermission()
               ) { granted ->
                   if (granted) pendingDownload?.invoke()
-                  else Toast.makeText(this, "Permission stockage refusée", Toast.LENGTH_SHORT).show()
+                  else Toast.makeText(this, "Permission stockage refusee", Toast.LENGTH_SHORT).show()
                   pendingDownload = null
               }
 
@@ -371,7 +371,7 @@ jobs:
                       setBackgroundColor(Color.parseColor("#2e1065"))
                   }
 
-                  modeBtn = makeChip("🕶️ Privé", "#581c87") { togglePrivateMode() }
+                  modeBtn = makeChip("Prive", "#581c87") { togglePrivateMode() }
                   topBar.addView(modeBtn)
 
                   urlInput = EditText(this).apply {
@@ -407,11 +407,11 @@ jobs:
                       setPadding(12, 6, 12, 8)
                       setBackgroundColor(Color.parseColor("#1e293b"))
                   }
-                  shieldBtn = makeChip("🛡️ 0", "#065f46") {
-                      Toast.makeText(this, "${blockedCount.get()} pubs/traqueurs bloqués", Toast.LENGTH_SHORT).show()
+                  shieldBtn = makeChip("Pubs: 0", "#065f46") {
+                      Toast.makeText(this, "${blockedCount.get()} pubs/traqueurs bloques", Toast.LENGTH_SHORT).show()
                   }
-                  ecoBtn = makeChip("📉 Éco", "#334155") { toggleEcoMode() }
-                  engineBtn = makeChip("🦆 DDG", "#334155") { cycleSearchEngine() }
+                  ecoBtn = makeChip("Eco", "#334155") { toggleEcoMode() }
+                  engineBtn = makeChip("DDG", "#334155") { cycleSearchEngine() }
                   statusLine = TextView(this).apply {
                       text = "Protection active"
                       setTextColor(Color.parseColor("#94a3b8"))
@@ -440,11 +440,11 @@ jobs:
                       orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
                       setPadding(8, 8, 8, 8); setBackgroundColor(Color.parseColor("#1e293b"))
                   }
-                  navBar.addView(makeNavBtn("⬅️") { if (webView.canGoBack()) webView.goBack() })
-                  navBar.addView(makeNavBtn("➡️") { if (webView.canGoForward()) webView.goForward() })
-                  navBar.addView(makeNavBtn("🔄") { webView.reload() })
-                  navBar.addView(makeNavBtn("🏠") { loadHome() })
-                  navBar.addView(makeNavBtn("🧹") { clearAllPrivateData(true) })
+                  navBar.addView(makeNavBtn("<") { if (webView.canGoBack()) webView.goBack() })
+                  navBar.addView(makeNavBtn(">") { if (webView.canGoForward()) webView.goForward() })
+                  navBar.addView(makeNavBtn("R") { webView.reload() })
+                  navBar.addView(makeNavBtn("Accueil") { loadHome() })
+                  navBar.addView(makeNavBtn("Vider") { clearAllPrivateData(true) })
                   root.addView(navBar)
 
                   onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -472,7 +472,7 @@ jobs:
 
               private fun makeNavBtn(label: String, onClick: () -> Unit): TextView {
                   return TextView(this).apply {
-                      text = label; textSize = 18f; gravity = Gravity.CENTER; setPadding(0, 8, 0, 8)
+                      text = label; setTextColor(Color.WHITE); textSize = 15f; gravity = Gravity.CENTER; setPadding(0, 8, 0, 8)
                       layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
                       setOnClickListener { onClick() }
                   }
@@ -510,7 +510,7 @@ jobs:
                           val host = request?.url?.host?.lowercase() ?: ""
                           if (isAdHost(host)) {
                               val count = blockedCount.incrementAndGet()
-                              runOnUiThread { shieldBtn.text = "🛡️ $count" }
+                              runOnUiThread { shieldBtn.text = "Pubs: $count" }
                               return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
                           }
                           return super.shouldInterceptRequest(view, request)
@@ -531,7 +531,7 @@ jobs:
                           super.onPageFinished(view, url)
                           if (url != null && url.startsWith("http")) {
                               urlInput.setText(url)
-                              statusLine.text = if (url.startsWith("https://")) "🔒 HTTPS" else "⚠️ HTTP"
+                              statusLine.text = if (url.startsWith("https://")) "HTTPS" else "HTTP !"
                           }
                           webView.evaluateJavascript(
                               "(function(){var s=document.createElement('style');s.innerHTML='[id*=\"google_ads\"],[class*=\"ad-banner\"],[class*=\"sponsored\"],iframe[src*=\"doubleclick\"],iframe[src*=\"googlesyndication\"]{display:none!important;}';document.head&&document.head.appendChild(s);})();",
@@ -553,16 +553,16 @@ jobs:
 
               private fun askHttpWarning(httpUrl: String, host: String) {
                   AlertDialog.Builder(this)
-                      .setTitle("⚠️ Site non chiffré (HTTP)")
-                      .setMessage("Ce site ($host) n'utilise pas HTTPS. Vos données peuvent être interceptées.")
-                      .setPositiveButton("Essayer en HTTPS (Sûr)") { _, _ -> webView.loadUrl(httpUrl.replaceFirst("http://", "https://")) }
-                      .setNegativeButton("Ouvrir quand même") { _, _ -> allowedHttpHosts.add(host); webView.loadUrl(httpUrl) }
+                      .setTitle("Site non chiffre (HTTP)")
+                      .setMessage("Ce site ($host) n'utilise pas HTTPS. Risque d'interception.")
+                      .setPositiveButton("Essayer HTTPS") { _, _ -> webView.loadUrl(httpUrl.replaceFirst("http://", "https://")) }
+                      .setNegativeButton("Ouvrir quand meme") { _, _ -> allowedHttpHosts.add(host); webView.loadUrl(httpUrl) }
                       .setNeutralButton("Bloquer", null).show()
               }
 
               private fun confirmSafeDownload(url: String, ua: String, cd: String, mime: String, sizeBytes: Long) {
                   if (!url.startsWith("https://") && !url.startsWith("http://")) {
-                      Toast.makeText(this, "Téléchargement non-HTTP bloqué.", Toast.LENGTH_SHORT).show(); return
+                      Toast.makeText(this, "Telechargement non-HTTP bloque.", Toast.LENGTH_SHORT).show(); return
                   }
                   val fileName = URLUtil.guessFileName(url, cd, mime)
                   val ext = fileName.substringAfterLast('.', "").lowercase()
@@ -571,11 +571,11 @@ jobs:
                       sizeBytes > 1024 -> "${sizeBytes / 1024} Ko"
                       else -> "Taille inconnue"
                   }
-                  val warn = if (dangerousExt.contains(ext)) "\n\n🚨 ALERTE VIRUS POSSIBLE : fichier '.$ext' exécutable ! Vérifiez bien la source." else ""
+                  val warn = if (dangerousExt.contains(ext)) "\n\nALERTE VIRUS POSSIBLE : fichier '.$ext' executable !" else ""
                   AlertDialog.Builder(this)
-                      .setTitle("Confirmer le téléchargement")
+                      .setTitle("Confirmer le telechargement")
                       .setMessage("Fichier : $fileName\nTaille : $sizeStr$warn")
-                      .setPositiveButton("Télécharger") { _, _ -> startDownloadWithCheck { enqueueDownload(url, ua, fileName, mime) } }
+                      .setPositiveButton("Telecharger") { _, _ -> startDownloadWithCheck { enqueueDownload(url, ua, fileName, mime) } }
                       .setNegativeButton("Annuler", null).show()
               }
 
@@ -594,12 +594,12 @@ jobs:
                           setMimeType(mime); addRequestHeader("User-Agent", ua)
                           val cookies = CookieManager.getInstance().getCookie(url)
                           if (!cookies.isNullOrEmpty()) addRequestHeader("Cookie", cookies)
-                          setTitle(fileName); setDescription("Téléchargement sécurisé")
+                          setTitle(fileName); setDescription("Telechargement securise")
                           setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                           setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
                       }
                       (getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager).enqueue(req)
-                      Toast.makeText(this, "Téléchargement démarré : $fileName", Toast.LENGTH_SHORT).show()
+                      Toast.makeText(this, "Telechargement demarre : $fileName", Toast.LENGTH_SHORT).show()
                   } catch (e: Exception) {
                       Toast.makeText(this, "Erreur : ${e.message}", Toast.LENGTH_LONG).show()
                   }
@@ -608,10 +608,10 @@ jobs:
               private fun togglePrivateMode() {
                   if (isPrivate) {
                       clearAllPrivateData(false); isPrivate = false
-                      Toast.makeText(this, "Mode Public activé", Toast.LENGTH_SHORT).show()
+                      Toast.makeText(this, "Mode Public active", Toast.LENGTH_SHORT).show()
                   } else {
                       isPrivate = true
-                      Toast.makeText(this, "Mode Privé activé", Toast.LENGTH_SHORT).show()
+                      Toast.makeText(this, "Mode Prive active", Toast.LENGTH_SHORT).show()
                   }
                   applyPrivacyState()
               }
@@ -621,11 +621,11 @@ jobs:
                   webView.settings.saveFormData = !isPrivate
                   if (isPrivate) {
                       topBar.setBackgroundColor(Color.parseColor("#2e1065"))
-                      modeBtn.text = "🕶️ Privé"
+                      modeBtn.text = "Prive"
                       modeBtn.background = GradientDrawable().apply { setColor(Color.parseColor("#6b21a8")); cornerRadius = 20f }
                   } else {
                       topBar.setBackgroundColor(Color.parseColor("#0f172a"))
-                      modeBtn.text = "🌐 Public"
+                      modeBtn.text = "Public"
                       modeBtn.background = GradientDrawable().apply { setColor(Color.parseColor("#1d4ed8")); cornerRadius = 20f }
                   }
               }
@@ -635,13 +635,13 @@ jobs:
                   webView.settings.loadsImagesAutomatically = !isEco
                   webView.settings.blockNetworkImage = isEco
                   ecoBtn.background = GradientDrawable().apply { setColor(Color.parseColor(if (isEco) "#b45309" else "#334155")); cornerRadius = 20f }
-                  ecoBtn.text = if (isEco) "📉 Éco ON" else "📉 Éco"
+                  ecoBtn.text = if (isEco) "Eco ON" else "Eco"
                   webView.reload()
               }
 
               private fun cycleSearchEngine() {
                   searchEngine = (searchEngine + 1) % 3
-                  engineBtn.text = when (searchEngine) { 0 -> "🦆 DDG"; 1 -> "🔍 Start"; else -> "🌐 Google" }
+                  engineBtn.text = when (searchEngine) { 0 -> "DDG"; 1 -> "Start"; else -> "Google" }
               }
 
               private fun navigateTo(raw: String) {
@@ -658,24 +658,8 @@ jobs:
 
               private fun loadHome() {
                   urlInput.setText("")
-                  statusLine.text = if (isPrivate) "Mode Privé" else "Mode Public"
-                  val homeHtml = """
-                  <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-                  <style>body{margin:0;background:#0f172a;color:#e2e8f0;font-family:system-ui;padding:24px;text-align:center;}
-                  .card{background:#1e293b;border-radius:14px;padding:18px;margin-top:16px;text-align:left;font-size:13px;line-height:1.6;}
-                  h2{color:#38bdf8;margin-bottom:4px;}</style></head><body>
-                    <h2>🛡️ Bouclier Web</h2>
-                    <p style="color:#94a3b8;font-size:13px;">Rapide, sans publicité et confidentiel</p>
-                    <div class="card">
-                      <b>Protections actives :</b><br>
-                      • Bloqueur de publicités et traqueurs<br>
-                      • Safe Browsing + HTTPS prioritaire<br>
-                      • Pop-ups, caméra, micro et GPS web bloqués<br>
-                      • Alerte avant tout fichier suspect (.apk/.exe)<br>
-                      • Bouton <b>📉 Éco</b> : bloque les images (économie Mo)<br>
-                      • Bouton <b>🕶️ Privé / 🌐 Public</b> et <b>🧹</b> pour tout effacer
-                    </div>
-                  </body></html>""".trimIndent()
+                  statusLine.text = if (isPrivate) "Mode Prive" else "Mode Public"
+                  val homeHtml = "<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'><style>body{margin:0;background:#0f172a;color:#e2e8f0;font-family:system-ui;padding:24px;text-align:center;}.card{background:#1e293b;border-radius:14px;padding:18px;margin-top:16px;text-align:left;font-size:13px;line-height:1.6;}h2{color:#38bdf8;margin-bottom:4px;}</style></head><body><h2>Bouclier Web</h2><p style='color:#94a3b8;font-size:13px;'>Rapide, sans publicite et confidentiel</p><div class='card'><b>Protections actives :</b><br>- Bloqueur de publicites et traqueurs<br>- Safe Browsing + HTTPS prioritaire<br>- Pop-ups, camera, micro et GPS web bloques<br>- Alerte avant tout fichier suspect (.apk/.exe)<br>- Bouton Eco : bloque les images (economie Mo)<br>- Bouton Prive / Public et Vider pour tout effacer</div></body></html>"
                   webView.loadDataWithBaseURL(null, homeHtml, "text/html", "utf-8", null)
               }
 
@@ -684,7 +668,7 @@ jobs:
                   CookieManager.getInstance().flush()
                   WebStorage.getInstance().deleteAllData()
                   webView.clearHistory(); webView.clearCache(true); webView.clearFormData()
-                  if (notify) { Toast.makeText(this, "Tout est effacé !", Toast.LENGTH_SHORT).show(); loadHome() }
+                  if (notify) { Toast.makeText(this, "Tout est efface !", Toast.LENGTH_SHORT).show(); loadHome() }
               }
 
               private fun hideKeyboard() {
@@ -754,7 +738,7 @@ jobs:
                   ActivityResultContracts.RequestMultiplePermissions()
               ) { grants ->
                   if (grants.values.all { it }) startMeshNetwork()
-                  else sendDebug("Autorisations refusées ! Active Position & Appareils proches.")
+                  else sendDebug("Autorisations refusees ! Active Position & Appareils proches.")
               }
 
               @SuppressLint("SetJavaScriptEnabled")
@@ -846,7 +830,7 @@ jobs:
               }
 
               private fun startMeshNetwork() {
-                  sendDebug("Démarrage Bluetooth/Wi-Fi Direct...")
+                  sendDebug("Demarrage Bluetooth/Wi-Fi Direct...")
                   var advOk = false
                   var discOk = false
                   connectionsClient.startAdvertising(
@@ -869,7 +853,7 @@ jobs:
               private fun connectToEndpoint(id: String, name: String) {
                   if (connectedEndpoints.contains(id) || pendingEndpoints.contains(id)) return
                   pendingEndpoints.add(id)
-                  sendDebug("Détecté $name, connexion...")
+                  sendDebug("Detecte $name, connexion...")
                   connectionsClient.requestConnection(myNodeName, id, connCallback)
                       .addOnFailureListener { pendingEndpoints.remove(id) }
               }
@@ -878,7 +862,7 @@ jobs:
                   override fun onEndpointFound(id: String, info: DiscoveredEndpointInfo) {
                       if (myNodeName < info.endpointName) connectToEndpoint(id, info.endpointName)
                       else {
-                          sendDebug("Détecté ${info.endpointName}, attente...")
+                          sendDebug("Detecte ${info.endpointName}, attente...")
                           handler.postDelayed({ connectToEndpoint(id, info.endpointName) }, 3500)
                       }
                   }
